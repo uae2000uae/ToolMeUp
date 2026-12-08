@@ -106,7 +106,7 @@ Open http://localhost:8123/. The Wheel-Size OEM presets on the fitment page won'
 | Page | Tool | Notes |
 |---|---|---|
 | `index.html` | Home | Hero, live search (`/` key), category chips, "recently used", privacy promises |
-| `fitment.html` | Wheel & Tire Fitment | `app.js` (~2,000 lines) + `oem-presets.js`. Canvas drawings, front/rear mode, compare setups, sessions in localStorage. Rims preload one at a time in click order after `load` (no flicker) |
+| `fitment.html` | Wheel & Tire Fitment | `app.js` (~2,000 lines) + `oem-presets.js`. Canvas drawings, front/rear mode, compare setups, sessions in localStorage. Sessions and the autosave also keep the side-view picks (`view: { rims: [base, setup], fender: '<file>.svg' }`). Rims preload one at a time in click order after `load` (no flicker) |
 | `calculators.html` | Calculator Suite | Basic (keyboard input, history), percentage, loan with yearly chart, savings, video ratio/resolution, BMI |
 | `units.html` | Unit Converter | 10 categories; shows every unit at once; arithmetic in the input (`5*12`, shared `Kit.parse`). Fuel economy moved to `fuel.html`: a dashed "Fuel & energy" box links there, and old `units.html#fuel` links redirect |
 | `fuel.html` | Fuel & Energy Converter | `fuel.js`. Everything reduces to energy per distance (MJ/km), so fuel units (L/100 km, mpg US/UK, km/L, km/kg, m³…), EV units (kWh/100 km, Wh/km, mi/kWh), equivalents (MPGe, Le/100 km, MJ, BTU) and tailpipe CO₂ all convert into each other. 7 fuels (petrol, diesel, E85, LPG, CNG, H₂, electric) with typical LHV/CO₂ figures in `FUELS`. Log energy scale vs typical cars; tabs: Convert, From a fill-up, Trip cost (split, range, refills), Compare two cars (yearly cost, CO₂). State in `toolmeup:fuel:state` |

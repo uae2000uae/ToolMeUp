@@ -327,7 +327,14 @@
       const known = new Set(FENDERS.map(f => f.file));
       names.filter(n => !known.has(n)).sort()
         .forEach(n => { known.add(n); FENDERS.push({ file: n }); });
-    }).then(preloadFenders, preloadFenders);
+    }).then(applyWantedFender, applyWantedFender);
+    function applyWantedFender() {
+      fendersListed = true;
+      // A session picked a fender that only the folder listing knows about
+      if (wantedFender && selectFenderFile(wantedFender)) renderSoon();
+      else wantedFender = null; // gone from the folder: keep the current one
+      preloadFenders();
+    }
   })();
 
   function preloadFenders() {
@@ -424,7 +431,41 @@
     const next = (fenderSel + 1) % FENDERS.length;
     const e = getFenderEntry(next);
     fenderSel = (e && e.failed) ? 0 : next; // wrap immediately if known missing
+    wantedFender = null;
     try { if (typeof renderAll === 'function') renderAll(); } catch (_) { /* ignore */ }
+  }
+
+  // Side-view picks saved with sessions and the autosave: the rim on each
+  // wheel (by RimN index, counting one still loading as chosen) and the
+  // vehicle fender (by file name, so new or reordered files don't shift it).
+  let wantedFender = null; // fender file from a session, waiting for discovery
+  let fendersListed = false; // the folder listing has been merged into FENDERS
+  function readViewState() {
+    return {
+      rims: [0, 1].map(s => (rimPending[s] != null ? rimPending[s] : rimSel[s])),
+      fender: wantedFender || (FENDERS[fenderSel] && FENDERS[fenderSel].file) || null
+    };
+  }
+  function selectFenderFile(file) {
+    const i = FENDERS.findIndex(f => f.file === file);
+    if (i < 0) { wantedFender = fendersListed ? null : file; return false; } // wait for the folder listing
+    wantedFender = null;
+    const e = getFenderEntry(i);
+    fenderSel = (e && e.failed) ? 0 : i;
+    return true;
+  }
+  function selectRim(slot, i) {
+    i = Math.max(0, parseInt(i, 10) || 0);
+    let e = getRimEntry(i);
+    if (e.failed) { i = 0; e = getRimEntry(0); }
+    if (e.ready) { rimSel[slot] = i; rimPending[slot] = null; }
+    else rimPending[slot] = i === rimSel[slot] ? null : i; // switches once loaded
+  }
+  // Older sessions have no view: keep whatever is showing.
+  function applyViewState(view) {
+    if (!view) return;
+    if (Array.isArray(view.rims)) view.rims.slice(0, 2).forEach((r, s) => selectRim(s, r));
+    if (view.fender) selectFenderFile(view.fender);
   }
 
   // Retry a failed load (e.g. the file was temporarily unavailable / cloud
@@ -2226,7 +2267,7 @@
     const unit = $('#unitToggle').value;
     const themeDark = $('#themeToggle')?.checked ?? (document.documentElement.getAttribute('data-theme') === 'dark');
     const opts = { adv: advOn(), staggered: isStaggered() };
-    return { base, setups, unit, themeDark, selectedSetupId, opts };
+    return { base, setups, unit, themeDark, selectedSetupId, opts, view: readViewState() };
   }
 
   // Raw per-axle field values for one prefix ('' for missing fields)
@@ -2318,6 +2359,7 @@
     } else {
       selectedSetupId = validEntries[0]?.key || null;
     }
+    applyViewState(sess.view);
     renderAll();
   }
 
