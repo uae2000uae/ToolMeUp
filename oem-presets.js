@@ -350,7 +350,7 @@
         '<input type="radio" name="oemFit" value="' + i + '" id="' + id + '">' +
         '<span class="oem-fit__body">' +
           '<span class="oem-fit__main">' + esc(fmtCorner(w.front)) + '</span>' +
-          (staggered ? '<span class="oem-fit__rear">' + esc(T("oem_rear", "Rear:")) + ' ' + esc(fmtCorner(w.rear)) + '</span>' : '') +
+          (staggered ? '<span class="oem-fit__rear">' + esc(T("oem_rear", "Rear:")) + ' ' + esc(fmtCorner(rearCorner(w))) + '</span>' : '') +
           (w.is_stock ? '<span class="badge good">OE</span>' : '') +
         '</span>';
       row.querySelector("input").addEventListener("change", function () {
@@ -370,13 +370,24 @@
   }
 
   // ---- apply -----------------------------------------------------------
+  // Rear corner of a fitment. For same-size cars the API sends a rear with
+  // blank values ("" / null): whatever is blank is the same as the front.
+  var CORNER_KEYS = ["tire", "rim_diameter", "rim_width", "rim_offset"];
+  function rearCorner(w) {
+    var fr = (w && w.front) || {}, rr = (w && w.rear) || {}, out = {};
+    CORNER_KEYS.forEach(function (k) {
+      out[k] = rr[k] != null && rr[k] !== "" ? rr[k] : fr[k];
+    });
+    out.tire = rr.tire || rr.tire_full || fr.tire || fr.tire_full;
+    return out;
+  }
   // A fitment is staggered when its rear corner differs from the front
   function isStaggeredFitment(w) {
-    var fr = w && w.front, rr = w && w.rear;
-    if (!fr || !rr) return false;
-    return ["tire", "rim_diameter", "rim_width", "rim_offset"].some(function (k) {
-      return rr[k] != null && String(rr[k]) !== String(fr[k]);
-    });
+    var fr = w && w.front;
+    if (!fr) return false;
+    var rr = rearCorner(w);
+    return String(rr.tire) !== String(fr.tire || fr.tire_full) ||
+      CORNER_KEYS.slice(1).some(function (k) { return String(rr[k]) !== String(fr[k]); });
   }
 
   // Fill one axle of the baseline ("base" = front, "base_r" = rear)
@@ -416,9 +427,9 @@
       await tmu.setStaggered(true);
     }
     fillAxle("base", f, changed);
-    // Rear column: the factory rear corner, or the front one for a square fitment
+    // Rear column: the factory rear corner (same as the front on a square fitment)
     if (tmu.isStaggered && tmu.isStaggered()) {
-      fillAxle("base_r", selectedFitment.rear || f, changed);
+      fillAxle("base_r", rearCorner(selectedFitment), changed);
     }
 
     // Fire input/change so any listeners react, then recompute the baseline.
