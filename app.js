@@ -608,6 +608,8 @@
     inner_clear: 'inner clearance to strut',
     outer_clear: 'outer clearance to fender'
   };
+  // Minimum clearances, also per axle (th_inner / th_r_inner)
+  const THRESHOLD_FIELDS = { inner: 'min inner clearance', outer: 'min outer clearance' };
   const MAX_SETUPS = 4;
   const MAX_SETUPS_STAGGERED = 2;
   function advOn() { const cb = document.getElementById('opt_simple'); return !!cb && !cb.checked; }
@@ -619,19 +621,23 @@
   // Give every per-axle input of a block a rear twin, side by side in a
   // .fr-pair. The twin is hidden by CSS until the staggered option is on.
   function addRearInputs(root, prefix) {
-    const rp = rearPrefix(prefix);
-    const clears = prefix === 'base' ? Object.keys(CLEAR_FIELDS) : [];
-    [...AXLE_FIELDS, ...clears].forEach(suf => {
-      const inp = root.querySelector(`#${prefix}_${suf}`);
+    const fields = AXLE_FIELDS.map(suf => [prefix, suf]);
+    if (prefix === 'base') {
+      fields.push(...Object.keys(CLEAR_FIELDS).map(suf => ['base', suf, CLEAR_FIELDS[suf]]),
+        ...Object.keys(THRESHOLD_FIELDS).map(suf => ['th', suf, THRESHOLD_FIELDS[suf]]));
+    }
+    fields.forEach(([pre, suf, label]) => {
+      const rp = rearPrefix(pre);
+      const inp = root.querySelector(`#${pre}_${suf}`);
       if (!inp || root.querySelector(`#${rp}_${suf}`)) return;
       const unit = suf === 'tire' ? (inp.closest('.tire-wrap') || inp) : inp;
       const clone = unit.cloneNode(true);
       const cInp = clone.matches('input') ? clone : clone.querySelector('input');
       cInp.id = `${rp}_${suf}`;
-      // Rear clearances start empty, so seedRearClearances can tell "never set"
-      if (CLEAR_FIELDS[suf]) cInp.removeAttribute('value');
+      // Rear clearances and minimums start empty, so seedRearClearances can tell "never set"
+      if (label) cInp.removeAttribute('value');
       cInp.value = cInp.defaultValue;
-      cInp.setAttribute('aria-label', `${axleName('rear')} ${CLEAR_FIELDS[suf] || suf.replace('_', ' ')}`);
+      cInp.setAttribute('aria-label', `${axleName('rear')} ${label || suf.replace('_', ' ')}`);
       const sfx = clone.querySelector ? clone.querySelector('.tire-suffix') : null;
       if (sfx) { sfx.id = `${rp}_tire_suffix`; sfx.textContent = 'R—'; }
       clone.classList.add('rear-only');
@@ -666,17 +672,22 @@
       if (src && dst) dst.value = src.value;
     });
   }
-  // Same for the baseline clearances, checked on their own: the rear tire may
-  // already be filled (data saved before the rear clearances existed).
+  // Same for the baseline clearances and the minimums, each checked on its own:
+  // the rest may already be filled (data saved before these fields existed).
   function seedRearClearances() {
-    const pairs = Object.keys(CLEAR_FIELDS).map(suf =>
-      [document.getElementById(`base_${suf}`), document.getElementById(`base_r_${suf}`)]);
-    if (pairs.some(([src, dst]) => !src || !dst || dst.value.trim())) return;
-    pairs.forEach(([src, dst]) => { dst.value = src.value; });
+    [['base', CLEAR_FIELDS], ['th', THRESHOLD_FIELDS]].forEach(([pre, fields]) => {
+      const pairs = Object.keys(fields).map(suf =>
+        [document.getElementById(`${pre}_${suf}`), document.getElementById(`${rearPrefix(pre)}_${suf}`)]);
+      if (pairs.some(([src, dst]) => !src || !dst || dst.value.trim())) return;
+      pairs.forEach(([src, dst]) => { dst.value = src.value; });
+    });
   }
   // Current clearance (mm) of the baseline axle being compared against; its
   // id is the input prefix ('base' or 'base_r'). NaN when left empty.
   const baseClearance = (base, suf) => parseFloat(document.getElementById(`${base.id}_${suf}`)?.value);
+  // Minimum clearance input ('inner' / 'outer') for that axle, as typed
+  const minClearance = (base, suf) =>
+    document.getElementById(`${base.id === rearPrefix('base') ? rearPrefix('th') : 'th'}_${suf}`)?.value ?? '';
 
   // Compose a setup from fields
   function readSetupFromInputs(prefixRoot) {
@@ -752,8 +763,8 @@
     const cmpDelta = compareSetups(base, cmp);
     if (!cmpDelta) return res;
 
-    const minInner = parseFloat($("#th_inner").value || thresholds.inner);
-    const minOuter = parseFloat($("#th_outer").value || thresholds.outer);
+    const minInner = parseFloat(minClearance(base, 'inner') || thresholds.inner);
+    const minOuter = parseFloat(minClearance(base, 'outer') || thresholds.outer);
 
     const baseInner = baseClearance(base, 'inner_clear');
     const baseOuter = baseClearance(base, 'outer_clear');
@@ -1729,13 +1740,13 @@
       ctx.setLineDash([]);
     }
 
-    const thInner = parseFloat($("#th_inner").value);
+    const thInner = parseFloat(minClearance(base, 'inner'));
     if (!isNaN(thInner) && xStrutLabel != null) {
       const w = thInner * scale; // extend outward from Strut toward wheel (to the right)
       drawDashedBand(xStrutLabel, w);
     }
 
-    const thOuter = parseFloat($("#th_outer").value);
+    const thOuter = parseFloat(minClearance(base, 'outer'));
     if (!isNaN(thOuter) && xFenderLabel != null) {
       const w = Math.abs(thOuter) * scale;
       if (thOuter >= 0) {
@@ -2295,6 +2306,7 @@
     };
     base.rear = readAxleValues(rearPrefix('base'));
     Object.keys(CLEAR_FIELDS).forEach(suf => { base.rear[suf] = $(`#base_r_${suf}`).value; });
+    Object.keys(THRESHOLD_FIELDS).forEach(suf => { base.rear[`th_${suf}`] = $(`#th_r_${suf}`).value; });
     const setups = [];
     $$('#setups .setup-card').forEach(card => {
       const id = card.dataset.id;
@@ -2363,11 +2375,14 @@
       $('#th_inner').value = sess.base.th_inner || '';
       $('#th_outer').value = sess.base.th_outer || '';
       writeAxleValues(rearPrefix('base'), sess.base.rear || {});
-      // Data saved before the rear clearances existed applied the front ones
-      // to both axles: keep that. (Single-column data: seeded when switched on.)
-      Object.keys(CLEAR_FIELDS).forEach(suf => {
-        $(`#base_r_${suf}`).value = sess.base.rear?.[suf] ?? (opts.staggered ? $(`#base_${suf}`).value : '');
-      });
+      // Data saved before the rear clearances and minimums existed applied the
+      // front ones to both axles: keep that. (Single-column data: seeded when
+      // switched on.)
+      const loadRear = (key, rearId, frontId) => {
+        $(rearId).value = sess.base.rear?.[key] ?? (opts.staggered ? $(frontId).value : '');
+      };
+      Object.keys(CLEAR_FIELDS).forEach(suf => loadRear(suf, `#base_r_${suf}`, `#base_${suf}`));
+      Object.keys(THRESHOLD_FIELDS).forEach(suf => loadRear(`th_${suf}`, `#th_r_${suf}`, `#th_${suf}`));
       // Refresh speedo hint to reflect loaded value
       updateSpeedoHint();
     }
