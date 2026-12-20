@@ -779,13 +779,21 @@ html[lang="ar"] .fit h3 { letter-spacing: 0; text-transform: none; font-size: 14
 .fit .measurement .small { color: var(--text-2); font-size: 13px; }
 
 /* Report tables */
-.fit .report-section { border-radius: var(--radius); padding: 12px 16px; margin: 10px 0; }
+.fit .report { border-radius: var(--radius); }
 .fit .report-title { margin: 0; color: var(--fg); font-size: 16px; font-weight: 650; letter-spacing: 0; text-transform: none; }
 .fit .report-table { font-size: 14px; font-variant-numeric: tabular-nums; }
 .fit .report-table th { font-size: 13px; }
 .fit .report-col-sub, .fit .report-desc { color: var(--text-2); }
+.fit .is-stacked .report-table { font-size: 13px; }
+.fit .is-stacked .report-table th { font-size: 12px; }
+.fit .is-stacked .report-col-sub { font-size: 11px; letter-spacing: -.02em; }
+.fit .is-stacked .report-label { font-size: 14px; }
+@media (max-width: 480px) { .fit .is-stacked .report-value { font-size: 12px; letter-spacing: -.02em; } }
 .fit .report-table .is-setup { background: var(--surface-2); }
 .fit .report-table .grp-start { border-inline-start-color: var(--surface); }
+/* Brighter than --good-text: these sit on white or light gray, not on a green tint */
+html[data-theme="light"] .fit { --good-text: #078838; }
+.fit :is(.val-good, .val-warn, .val-bad) { font-weight: 500; }
 .fit .val-good { color: var(--good-text); } .fit .val-warn { color: var(--warn-text); } .fit .val-bad { color: var(--bad-text); }
 
 /* Modals (sessions, OEM presets) */
@@ -804,7 +812,7 @@ html[data-tool="fitment"] .session-load:hover { color: var(--h); }
 html[dir="rtl"][data-tool="fitment"] :is(.field label, button, #setupLimit, .report-label, .report-table th, .oem-field, .oem-capture .toggle, .caption) {
   unicode-bidi: plaintext; text-align: right;
 }
-html[dir="rtl"][data-tool="fitment"] .report-table th:not(:first-child) { text-align: center; }
+html[dir="rtl"][data-tool="fitment"] .report-table th { text-align: center; }
 html[dir="rtl"][data-tool="fitment"] :is(.report-value, .report-col-sub, .tab) { unicode-bidi: plaintext; }
 
 /* ---------------- Shared dialogs (ToolMeUp.confirm / prompt) ---------------- */

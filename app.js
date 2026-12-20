@@ -34,27 +34,31 @@
 
   function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
 
-  // Preload wheel assembly drawing for top-view overlay.
-  // The SVG has no intrinsic width/height (viewBox only), so we always draw it
-  // using its viewBox dimensions below. The hub center sits at the midpoint of
-  // the file, same as the previous image.
-  const HUB_IMG_SRC = 'static/images/Wheel_Assembly.svg';
-  const HUB_IMG_W = 1159; // Wheel_Assembly.svg viewBox width
-  const HUB_IMG_H = 727;  // Wheel_Assembly.svg viewBox height
+  // Preload the wheel assembly drawings (front and rear axle) for the top-view
+  // overlay. The SVGs have no intrinsic width/height (viewBox only), so we always
+  // draw them using the viewBox dimensions below. Both share the same viewBox,
+  // scale and hub face position, with the hub center at the midpoint of the file.
+  const HUB_IMG_W = 1159; // viewBox width
+  const HUB_IMG_H = 727;  // viewBox height
   // Hub face (wheel mounting flange) inside the artwork: it spans y 328.6-400.2
   // in viewBox units and represents 4.7 inches of real height. This calibrates
   // the drawing to the same physical scale as the wheels.
   const HUB_FACE_ART_H = 71.6;          // artwork units
   const HUB_FACE_MM = 4.7 * MM_PER_IN;  // 119.4 mm
-  const hubImg = new Image();
-  let hubImgLoaded = false;
-  hubImg.onload = function () {
-    hubImgLoaded = true;
+  function loadHubImg(src) {
+    const img = new Image();
     // Trigger a redraw when image becomes available
-    try { if (typeof renderAll === 'function') renderAll(); } catch (_) { /* ignore */ }
+    img.onload = function () {
+      try { if (typeof renderAll === 'function') renderAll(); } catch (_) { /* ignore */ }
+    };
+    img.src = src;
+    return img;
+  }
+  const hubImgs = {
+    front: loadHubImg('static/images/Wheel_Assembly.svg'),
+    rear: loadHubImg('static/images/Wheel_Assembly_Rear.svg')
   };
-  hubImg.onerror = function () { hubImgLoaded = false; };
-  hubImg.src = HUB_IMG_SRC;
+  const hubImgReady = (img) => img.complete && img.naturalWidth > 0;
 
   // Ask the server for a directory listing and return the file names in it
   // with the given extension (.svg unless told otherwise). Works with the nginx autoindex JSON used in production (see
@@ -831,6 +835,21 @@
     try { localStorage.setItem(REPORT_OPEN_KEY, JSON.stringify(state)); } catch (_) { /* ignore */ }
   }
 
+  // The report always fits the page: when the columns would get narrower than
+  // a tire size, each row's label moves above its values (.is-stacked).
+  const REPORT_LABEL_MIN = 160;
+  const REPORT_COL_MIN = 78;
+  let reportCols = 0;
+  function updateReportStacking() {
+    const wrap = document.getElementById('comparison');
+    if (!wrap || !wrap.clientWidth) return;
+    wrap.classList.toggle('is-stacked', wrap.clientWidth < REPORT_LABEL_MIN + reportCols * REPORT_COL_MIN + 26);
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    const el = document.getElementById('comparison');
+    if (el) new ResizeObserver(updateReportStacking).observe(el);
+  }
+
   // entries: one per setup, or one per setup axle in staggered mode
   //   { key, s, base, name, axle? } — each compared against its own base axle
   function renderComparison(base, entries, unitMode) {
@@ -859,9 +878,13 @@
       checks: clearanceChecks(c.base, c.s, { inner: 3, outer: 3 })
     }));
 
-    wrap.style.setProperty('--cols', cols.length); // sideways scrolling, see styles.css
+    wrap.style.setProperty('--cols', cols.length); // column widths, see styles.css
+    reportCols = cols.length;
+    updateReportStacking();
 
-    // Header on top (outside the section tables). Front/rear mode: the group
+    // Narrow columns break the tire size before the rim (245/45 | R20)
+    const tireHead = (s) => tireLabel(s).replace(/R(?=\d)/i, '<wbr>$&');
+    // Header on top, shared by the section tables. Front/rear mode: the group
     // name (Baseline, Setup 1…) is centered over its Front and Rear columns.
     let headRows;
     if (stag) {
@@ -871,14 +894,14 @@
         if (last && last.group === c.group) last.span++;
         else groups.push({ group: c.group, name: c.name, span: 1, cls: c.cls });
       });
-      const top = groups.map(g => `<th colspan="${g.span}" class="report-grp${g.cls}">${g.name}</th>`).join('');
-      const sub = cols.map(c => `<th class="report-axle-th${c.cls}"><span class="report-axle">${axleName(c.axle)}</span><div class="report-col-sub">${tireLabel(c.s)}</div><div class="report-col-sub">${wheelLabel(c.s)}</div></th>`).join('');
+      const top = groups.map(g => `<th colspan="${g.span}" style="--span:${g.span}" class="report-grp${g.cls}">${g.name}</th>`).join('');
+      const sub = cols.map(c => `<th class="report-axle-th${c.cls}"><span class="report-axle">${axleName(c.axle)}</span><div class="report-col-sub">${tireHead(c.s)}</div><div class="report-col-sub">${wheelLabel(c.s)}</div></th>`).join('');
       headRows = `<tr><th></th>${top}</tr><tr><th></th>${sub}</tr>`;
     } else {
       headRows = '<tr><th></th>' + cols.map(c =>
-        `<th class="${c.cls.trim()}">${c.name}<div class="report-col-sub">${tireLabel(c.s)}</div><div class="report-col-sub">${wheelLabel(c.s)}</div></th>`).join('') + '</tr>';
+        `<th class="${c.cls.trim()}">${c.name}<div class="report-col-sub">${tireHead(c.s)}</div><div class="report-col-sub">${wheelLabel(c.s)}</div></th>`).join('') + '</tr>';
     }
-    const headHtml = `<div class="report-head-wrap"><table class="report-table"><thead>${headRows}</thead></table></div>`;
+    const headHtml = `<div class="report-head"><table class="report-table"><thead>${headRows}</thead></table></div>`;
 
     // Color the value instead of showing PASS/WARN text
     const mark = (valueHtml, pass) => `<span class="${pass ? 'val-good' : 'val-bad'}">${valueHtml}</span>`;
@@ -977,10 +1000,12 @@
     wrap.querySelectorAll('details.report-section[data-key]').forEach(d => { openState[d.dataset.key] = d.open; });
 
     wrap.innerHTML = `
+      <div class="report">
       ${headHtml}
       <section class="report-section"><h3 class="report-title">${t('rep_sec_diff', 'Fitment Differences')}</h3>${sectionTable(diffDefs)}</section>
       <details class="report-section" data-key="wheel"${openState.wheel ? ' open' : ''}><summary class="report-title">${t('rep_sec_wheel', 'Wheel Geometry')}</summary>${sectionTable(wheelDefs)}</details>
       <details class="report-section" data-key="tire"${openState.tire ? ' open' : ''}><summary class="report-title">${t('rep_sec_tire', 'Tire Geometry')}</summary>${sectionTable(tireDefs)}</details>
+      </div>
     `;
     saveReportOpen(openState);
     wrap.querySelectorAll('details.report-section[data-key]').forEach(d => {
@@ -1440,7 +1465,8 @@
   const TREAD_SVG_END_Y = 10.51;
   let treadPath2D = null; // lazy-built Path2D of TREAD_SVG_D
 
-  function drawRimView(base, selected) {
+  // axle: 'rear' shows the rear wheel assembly; anything else the front one
+  function drawRimView(base, selected, axle) {
     const c = $("#RimView");
     const ctx = prepareCanvas(c);
     const W = CANVAS_W, H = CANVAS_H;
@@ -1527,7 +1553,8 @@
     // Draw wheel assembly drawing centered at the hub face (hub center is at
     // the midpoint of the SVG file). Use viewBox dims, not img.width/height,
     // because the SVG has no intrinsic size.
-    if (hubImgLoaded && hubImg) {
+    const hubImg = (axle === 'rear' && hubImgReady(hubImgs.rear)) ? hubImgs.rear : hubImgs.front;
+    if (hubImgReady(hubImg)) {
       const targetW = HUB_IMG_W * imgK;
       const targetH = HUB_IMG_H * imgK;
       const xImg = hubFaceX - targetW / 2;
@@ -2049,7 +2076,7 @@
     const selBase = sel ? sel.base : baseline;
     const selected = sel ? sel.s : undefined;
     drawSideView(selBase, selected, unitMode, sel?.axle);
-    drawRimView(selBase, selected);
+    drawRimView(selBase, selected, sel?.axle);
 
     // Build alerts: hard errors for any invalid setups + dynamic alerts for selected
     const alerts = [];

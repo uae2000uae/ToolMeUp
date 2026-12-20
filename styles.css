@@ -162,48 +162,49 @@ button:disabled:hover { filter: none; }
 .cv-fender { color: #000; }
 .cv-fender input { accent-color: #000; }
 [data-theme="dark"] .cv-fender { color: #e5e7eb; } /* black is invisible on dark bg */
-/* Structured fitment report (setups as columns) */
-.report-section { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; margin: 10px 0; }
+/* Structured fitment report (setups as columns): one card holding the setups
+   header and the section tables. It never scrolls sideways: the columns share
+   the width (--cols is set by renderComparison), and when they would get too
+   narrow the row label moves above its values (.is-stacked, set in app.js). */
+#comparison { margin-top: 12px; }
+.report { border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.report-head, .report-section { padding: 10px 12px; }
+.report-section + .report-section { border-top: 1px solid var(--border); }
 .report-title { margin: 0; color: var(--warn); font-weight: 600; font-size: 16px; }
-/* separate, not collapse: collapsed borders don't move with sticky cells */
-.report-table { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 6px; table-layout: fixed; }
-.report-table th { text-align: end; padding: 6px 8px; font-weight: 700; }
-.report-table th:first-child { text-align: start; }
-.report-table th:first-child, .report-table td:first-child { width: 36%; }
-.report-table td { padding: 8px; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: break-word; }
-/* Main setups header row above the section tables (padding matches section border+padding) */
-.report-head-wrap { padding: 0 17px; margin-top: 10px; }
-.report-head-wrap .report-table { margin-top: 0; }
-.report-head-wrap .report-table th:not(:first-child) { text-align: center; }
+.report-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.report-section .report-table { margin-top: 6px; }
+/* Same label width in the header and in every section, so the columns line up */
+.report-table :is(th, td):first-child { width: calc(44% - var(--cols, 2) * 3%); padding-inline-start: 0; text-align: start; }
+.report-table th { padding: 4px 6px; font-weight: 700; text-align: center; vertical-align: top; }
+.report-table td { padding: 8px 6px; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: break-word; }
+/* The setup names stay at the top of the screen while the report scrolls by */
+.report-head { position: sticky; top: 0; z-index: 2; background: var(--surface, var(--panel)); border-bottom: 1px solid var(--border); border-radius: inherit; border-end-start-radius: 0; border-end-end-radius: 0; }
+@media (max-height: 560px) { .report-head { position: static; } }
 .report-col-sub { color: var(--muted); font-size: 12px; font-weight: 500; }
 /* Front/rear mode: group name centered over its Front/Rear columns */
-.report-table th.report-grp { text-align: center; padding-bottom: 0; }
-.report-table th.report-axle-th { vertical-align: top; }
+.report-table th.report-grp { padding-bottom: 0; }
 .report-axle { font-weight: 700; color: var(--fg); }
 /* Setup columns: gray shade, an empty gap (panel color) between column groups */
 .report-table .is-setup { background: color-mix(in oklab, var(--panel) 88%, #808080 12%); }
 .report-table .grp-start { border-inline-start: 4px solid var(--panel); }
-#comparison.is-staggered .report-table th:first-child, #comparison.is-staggered .report-table td:first-child { width: 26%; }
-/* The whole report scrolls sideways as one piece (header and sections stay
-   aligned) while the row labels and section titles stay in place. --cols is
-   set by renderComparison(); 34px = section border + padding. */
-#comparison { container-type: inline-size; }
-#comparison > :is(.report-head-wrap, .report-section) {
-  --label: 190px; --col: 88px; box-sizing: border-box;
-  min-width: calc(var(--label) + var(--cols, 2) * var(--col) + 34px);
-}
-#comparison .report-title { position: sticky; inset-inline-start: 17px; box-sizing: border-box; width: calc(100cqw - 34px); }
-#comparison .report-table :is(th, td):first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface, var(--panel)); }
-@container (max-width: 753px) {
-  #comparison.table-wrap .report-table :is(th, td):first-child { width: var(--label); border-inline-end: 1px solid var(--border); }
-}
-@container (max-width: 560px) {
-  #comparison > :is(.report-head-wrap, .report-section) { --label: 110px; --col: 77px; }
-  #comparison .report-table :is(th, td) { padding-inline: 4px; }
-}
 .report-label { font-weight: 600; }
 .report-desc { color: var(--muted); font-size: 12px; font-weight: 400; max-width: 320px; }
-.report-value { font-weight: 400; text-align: end; }
+.report-value { font-weight: 400; text-align: center; }
+/* Stacked: each row is a grid with the label on its own line */
+.is-stacked .report-table, .is-stacked .report-table :is(thead, tbody) { display: block; }
+.is-stacked .report-table tr { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }
+.is-stacked .report-table th:first-child { display: none; }
+.is-stacked .report-table th.report-grp { grid-column: span var(--span, 1); }
+.is-stacked .report-table td:first-child { grid-column: 1 / -1; width: auto; padding-bottom: 2px; }
+.is-stacked .report-table td:not(:first-child) { border-top: 0; padding-block: 4px 8px; }
+.is-stacked .report-table :is(th, td) { padding-inline: 2px; }
+.is-stacked .report-desc { max-width: none; }
+.is-stacked :is(.report-head, .report-section) { padding-inline: 8px; }
+@media (max-width: 480px) {
+  .is-stacked :is(.report-head, .report-section) { padding-inline: 5px; }
+  .is-stacked .report-table :is(th, td) { padding-inline: 1px; }
+}
+.is-stacked .report-table .grp-start { border-inline-start-width: 2px; }
 .val-good { color: #22c55e; }
 .val-warn { color: var(--warn); }
 .val-bad { color: #ef4444; }
