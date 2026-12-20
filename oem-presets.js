@@ -5,10 +5,13 @@
   Wheel-Size Fitment API and applies them to the baseline setup.
 
   Data flow (all same-origin, key injected server-side by nginx):
-    Region -> /api/wheel-size/makes/
-           -> /api/wheel-size/models/
-           -> /api/wheel-size/years/
-           -> /api/wheel-size/search/by_model/   (trims + OE fitments)
+    Origin -> filters the makes (ORIGINS below; the API has no such field)
+    Make   -> /api/wheel-size/makes/    (all makes, each with its markets)
+    Market -> the API's "region": where the car was sold. Limited to the
+              make's own markets; the fitment lookup requires it.
+    Model  -> /api/wheel-size/models/
+    Year   -> /api/wheel-size/years/
+    Trim   -> /api/wheel-size/search/by_model/   (trims + OE fitments)
 
   Applies the factory wheel (rim diameter/width/offset) and tire size to
   the baseline setup.
@@ -21,15 +24,35 @@
 
   var API = "/api/wheel-size/";
 
-  // 14 global regions (slug -> label). Fitments are region-specific.
+  // 14 markets (API region slug -> label). Fitments are market-specific.
   var REGIONS = [
     ["usdm", "USA (USDM)"], ["cdm", "Canada"], ["mxndm", "Mexico"],
     ["ladm", "Central & South America"], ["eudm", "Europe (EUDM)"],
-    ["rus", "Russia+"], ["jdm", "Japan (JDM)"], ["chdm", "China"],
+    ["russia", "Russia+"], ["jdm", "Japan (JDM)"], ["chdm", "China"],
     ["skdm", "South Korea"], ["sam", "Southeast Asia"],
     ["medm", "Middle East"], ["nadm", "North Africa"],
     ["sadm", "South Africa"], ["audm", "Oceania (AUDM)"]
   ];
+
+  // Brand home country: [code, label, make slugs]. Luxury and market-only
+  // brands sit with the country of their parent (Lexus: Japan). Any make not
+  // listed here, e.g. one the API adds later, shows under "Other countries".
+  var ORIGINS = [
+    ["jp", "Japan", "acura daihatsu datsun honda infiniti isuzu lexus mazda mitsubishi nissan scion subaru suzuki toyota"],
+    ["de", "Germany", "audi bmw bmw-alpina borgward e-go elaris jetta man maybach mercedes mercedes-maybach opel porsche smart volkswagen"],
+    ["us", "USA", "buick cadillac chevrolet chrysler dodge eagle fisker ford geo gmc hummer jeep lincoln lucid mercury mosler oldsmobile panoz plymouth polaris pontiac ram rivian saturn tesla"],
+    ["gb", "United Kingdom", "aston-martin bentley ineos jaguar land-rover ldv levc lotus lotus-nyo mclaren mg mini morgan rolls-royce rover triumph vauxhall"],
+    ["it", "Italy", "abarth alfa-romeo casalini cirelli dr emc evo ferrari fiat ich-x iveco lamborghini lancia maserati osca sportequipe"],
+    ["fr", "France", "aixam alpine bugatti citroen ds ligier microcar peugeot renault"],
+    ["es", "Spain", "cupra ebro santana seat silence"],
+    ["se", "Sweden", "polestar saab volvo"],
+    ["kr", "South Korea", "daewoo galloper genesis hyundai kg-mobility kia renault-korea renault-samsung ssangyong"],
+    ["cn", "China", "212 aion aistaland aito aiways arcfox avatr baic baojun baw bestune bjev brilliance byd changan changan-qiyuan changhe chery cheryexeed chirey ciimo deepal denza dfsk dongfeng dorcen enovate enranger everus exeed exlantix fangchengbao faw firefly foday forthing foton freelander gac gac-honda galaxy geely geometry great-wall haima haval hawtai hiphi hongqi huanghai huansu huasong hycan hyptec icar icaur im jac jaecoo jetour jinbei jiyue jmc jmev kaiyi karry keyton kinglong knewstar landwind leapmotor lepas li lifan livan luxeed lynk-and-co maextro maxus mhero neta nio omoda onvo ora oshan oting polestones qiantu qoros radar rely riich rising roewe rox saic sehol seres shineray skywell skyworth soueast stelato sunra swm tank venucia vgv victory voyah weiwang weltmeister wey wuling xiaomi xpeng yangwang yema zedriv zeekr zotye zotye-jiangnan zx"],
+    ["in", "India", "bajaj force hindustan mahindra maruti tata"],
+    ["ru", "Russia", "atom avior esteo evolute gaz jeland lada moskvich nordcross skm solaris sollers tagaz tenet tenet-plus uaz umo vaz volga vortex xcite"]
+  ];
+  var originOf = {}; // make slug -> origin code
+  ORIGINS.forEach(function (o) { o[2].split(" ").forEach(function (slug) { originOf[slug] = o[0]; }); });
 
   // ---- tiny helpers ----------------------------------------------------
   // Arabic via shared.js; static parts of the modal carry data-t so the
@@ -44,6 +67,12 @@
   function opt(value, label) {
     var o = document.createElement("option");
     o.value = value; o.textContent = label;
+    return o;
+  }
+  // Option whose label follows the language button
+  function optT(value, key, en) {
+    var o = opt(value, T(key, en));
+    o.dataset.en = en; o.setAttribute("data-t", key);
     return o;
   }
   function esc(s) {
@@ -83,8 +112,9 @@
     body.innerHTML =
       '<p class="hint" data-t="oem_intro">Pick a vehicle to load its factory (OE) wheel &amp; tire spec. Data: Wheel-Size Fitment API.</p>' +
       '<div class="oem-grid">' +
-        '<label class="oem-field"><span data-t="oem_region">Region</span><select id="oemRegion"></select></label>' +
+        '<label class="oem-field"><span data-t="oem_origin">Origin</span><select id="oemOrigin" disabled></select></label>' +
         '<label class="oem-field"><span data-t="oem_make">Make</span><select id="oemMake" disabled></select></label>' +
+        '<label class="oem-field"><span data-t="oem_market">Market (where sold)</span><select id="oemMarket" disabled></select></label>' +
         '<label class="oem-field"><span data-t="oem_model">Model</span><select id="oemModel" disabled></select></label>' +
         '<label class="oem-field"><span data-t="oem_year">Year</span><select id="oemYear" disabled></select></label>' +
         '<label class="oem-field"><span data-t="oem_trim">Trim / Engine</span><select id="oemTrim" disabled></select></label>' +
@@ -112,8 +142,9 @@
 
     ui = {
       overlay: overlay,
-      region: overlay.querySelector("#oemRegion"),
+      origin: overlay.querySelector("#oemOrigin"),
       make: overlay.querySelector("#oemMake"),
+      market: overlay.querySelector("#oemMarket"),
       model: overlay.querySelector("#oemModel"),
       year: overlay.querySelector("#oemYear"),
       trim: overlay.querySelector("#oemTrim"),
@@ -124,21 +155,19 @@
       apply: apply
     };
 
-    // Region options
-    REGIONS.forEach(function (r) {
-      var o = opt(r[0], T("oem_r_" + r[0], r[1]));
-      o.dataset.en = r[1]; o.setAttribute("data-t", "oem_r_" + r[0]);
-      ui.region.appendChild(o);
-    });
-    ui.region.value = "usdm";
+    // Origin options
+    ui.origin.appendChild(optT("", "oem_o_all", "All origins"));
+    ORIGINS.forEach(function (o) { ui.origin.appendChild(optT(o[0], "oem_o_" + o[0], o[1])); });
+    ui.origin.appendChild(optT("other", "oem_o_other", "Other countries"));
 
     // Events
     // Backdrop clicks and Esc are handled by ToolMeUp.openDialog (see open())
     closeBtn.addEventListener("click", function () { close(); });
     cancel.addEventListener("click", function () { close(); });
 
-    ui.region.addEventListener("change", onRegion);
+    ui.origin.addEventListener("change", onOrigin);
     ui.make.addEventListener("change", onMake);
+    ui.market.addEventListener("change", function () { lastMarket = ui.market.value; onMarket(); });
     ui.model.addEventListener("change", onModel);
     ui.year.addEventListener("change", onYear);
     ui.trim.addEventListener("change", onTrim);
@@ -146,6 +175,9 @@
   }
 
   // ---- state -----------------------------------------------------------
+  var allMakes = null;       // makes data[], each with its .regions
+  var lastMarket = "";       // market the user picked, kept when the make changes
+  var seq = 0;               // bumped on every change; drops outdated responses
   var currentTrims = [];     // by_model data[]
   var selectedFitment = null; // {front, rear, is_stock,...}
 
@@ -170,61 +202,98 @@
     ui.fitments.innerHTML = "";
     selectedFitment = null;
     ui.apply.disabled = true;
+    seq++;
+    setStatus("");
+  }
+  // Fetch rows for the current selection, ignored if it changed meanwhile
+  function load(url, busy, done) {
+    setStatus(busy, "busy");
+    var q = ++seq;
+    fetchJSON(url).then(function (j) { if (q === seq) done(rows(j)); })
+      .catch(function (e) { if (q === seq) err(e); });
   }
 
   // ---- cascade ---------------------------------------------------------
-  function onRegion() {
-    resetSelect(ui.make, T("oem_make", "Make"));
-    resetSelect(ui.model, T("oem_model", "Model"));
-    resetSelect(ui.year, T("oem_year", "Year"));
-    resetSelect(ui.trim, T("oem_trim", "Trim / Engine"));
+  // Reset every field after the given one
+  var CASCADE = [
+    ["make", "oem_make", "Make"], ["market", "oem_market", "Market (where sold)"],
+    ["model", "oem_model", "Model"], ["year", "oem_year", "Year"],
+    ["trim", "oem_trim", "Trim / Engine"]
+  ];
+  function resetAfter(field) {
+    var on = field === "origin";
+    CASCADE.forEach(function (c) {
+      if (on) resetSelect(ui[c[0]], T(c[1], c[2]));
+      if (c[0] === field) on = true;
+    });
     clearFitments();
-    if (!ui.region.value) return;
-    setStatus(T("oem_l_makes", "Loading makes…"), "busy");
-    fetchJSON(API + "makes/?region=" + enc(ui.region.value)).then(function (j) {
-      var items = rows(j);
-      fillSelect(ui.make, items, "slug", function (m) { return m.name || m.name_en || m.slug; });
-      setStatus(items.length ? "" : T("oem_n_makes", "No makes returned for this region."));
-    }).catch(err);
   }
+  function byName(m) { return m.name || m.name_en || m.slug; }
+  function query() {
+    return "?make=" + enc(ui.make.value) + "&region=" + enc(ui.market.value);
+  }
+
+  function loadMakes() {
+    resetAfter("origin");
+    load(API + "makes/", T("oem_l_makes", "Loading makes…"), function (items) {
+      if (!items.length) { setStatus(T("oem_n_makes", "No makes returned.")); return; }
+      allMakes = items;
+      ui.origin.disabled = false;
+      onOrigin();
+      ui.origin.focus();
+    });
+  }
+  function onOrigin() {
+    resetAfter("origin");
+    var code = ui.origin.value;
+    fillSelect(ui.make, allMakes.filter(function (m) {
+      return !code || (originOf[m.slug] || "other") === code;
+    }), "slug", byName);
+  }
+  // Markets come with the make itself, so this step needs no request
   function onMake() {
-    resetSelect(ui.model, T("oem_model", "Model"));
-    resetSelect(ui.year, T("oem_year", "Year"));
-    resetSelect(ui.trim, T("oem_trim", "Trim / Engine"));
-    clearFitments();
-    if (!ui.make.value) return;
-    setStatus(T("oem_l_models", "Loading models…"), "busy");
-    fetchJSON(API + "models/?make=" + enc(ui.make.value) + "&region=" + enc(ui.region.value)).then(function (j) {
-      var items = rows(j);
-      fillSelect(ui.model, items, "slug", function (m) { return m.name || m.name_en || m.slug; });
+    resetAfter("make");
+    var make = allMakes.filter(function (m) { return m.slug === ui.make.value; })[0];
+    if (!make) return;
+    var slugs = make.regions || [];
+    ui.market.innerHTML = "";
+    ui.market.appendChild(opt("", T("oem_select", "Select…")));
+    REGIONS.forEach(function (r) {
+      if (slugs.indexOf(r[0]) >= 0) ui.market.appendChild(optT(r[0], "oem_r_" + r[0], r[1]));
+    });
+    ui.market.disabled = ui.market.options.length < 2;
+    if (ui.market.disabled) { setStatus(T("oem_n_markets", "No markets listed for this make.")); return; }
+    // Keep the market picked before if this make is sold there too
+    if (slugs.indexOf(lastMarket) >= 0) ui.market.value = lastMarket;
+    else if (ui.market.options.length === 2) ui.market.selectedIndex = 1;
+    onMarket();
+  }
+  function onMarket() {
+    resetAfter("market");
+    if (!ui.market.value) return;
+    load(API + "models/" + query(), T("oem_l_models", "Loading models…"), function (items) {
+      fillSelect(ui.model, items, "slug", byName);
       setStatus(items.length ? "" : T("oem_n_models", "No models returned."));
-    }).catch(err);
+    });
   }
   function onModel() {
-    resetSelect(ui.year, T("oem_year", "Year"));
-    resetSelect(ui.trim, T("oem_trim", "Trim / Engine"));
-    clearFitments();
+    resetAfter("model");
     if (!ui.model.value) return;
-    setStatus(T("oem_l_years", "Loading years…"), "busy");
-    fetchJSON(API + "years/?make=" + enc(ui.make.value) + "&model=" + enc(ui.model.value) + "&region=" + enc(ui.region.value)).then(function (j) {
-      var items = rows(j).map(function (y) {
+    load(API + "years/" + query() + "&model=" + enc(ui.model.value), T("oem_l_years", "Loading years…"), function (items) {
+      items = items.map(function (y) {
         if (typeof y === "object") return y.slug || y.year || y.name;
         return y;
       });
       fillSelect(ui.year, items, null, function (y) { return String(y); });
       setStatus(items.length ? "" : T("oem_n_years", "No years returned."));
-    }).catch(err);
+    });
   }
   function onYear() {
-    resetSelect(ui.trim, T("oem_trim", "Trim / Engine"));
-    clearFitments();
+    resetAfter("year");
     if (!ui.year.value) return;
-    setStatus(T("oem_l_fits", "Loading fitments…"), "busy");
-    var url = API + "search/by_model/?make=" + enc(ui.make.value) +
-      "&model=" + enc(ui.model.value) + "&year=" + enc(ui.year.value) +
-      "&region=" + enc(ui.region.value);
-    fetchJSON(url).then(function (j) {
-      currentTrims = rows(j);
+    var url = API + "search/by_model/" + query() + "&model=" + enc(ui.model.value) + "&year=" + enc(ui.year.value);
+    load(url, T("oem_l_fits", "Loading fitments…"), function (items) {
+      currentTrims = items;
       if (!currentTrims.length) { setStatus(T("oem_n_fits", "No fitment records for this vehicle.")); return; }
       ui.trim.innerHTML = "";
       ui.trim.appendChild(opt("", T("oem_select", "Select…")));
@@ -235,7 +304,7 @@
       setStatus("");
       // Auto-select if only one trim
       if (currentTrims.length === 1) { ui.trim.value = "0"; onTrim(); }
-    }).catch(err);
+    });
   }
   function onTrim() {
     clearFitments();
@@ -373,11 +442,11 @@
   function open() {
     if (!ui) buildModal();
     if (window.ToolMeUp && window.ToolMeUp.openDialog) {
-      closeDialog = window.ToolMeUp.openDialog(ui.overlay, { initial: "#oemRegion", onClose: function () { closeDialog = null; } });
+      closeDialog = window.ToolMeUp.openDialog(ui.overlay, { initial: ".modal__close", onClose: function () { closeDialog = null; } });
     } else {
       ui.overlay.classList.add("is-open");
     }
-    if (!ui.make.options.length || ui.make.disabled) onRegion();
+    if (!allMakes) loadMakes();
   }
   function close() {
     if (closeDialog) closeDialog();

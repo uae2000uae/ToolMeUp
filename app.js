@@ -601,6 +601,13 @@
   const ADV_FIELDS = ['spacer', 'correction', 'bulge'];
   // Fields that exist once per axle; the rear copy uses the `${prefix}_r` prefix
   const AXLE_FIELDS = ['rim_diam', 'rim_width', 'offset', 'spacer', 'tire', 'correction', 'bulge'];
+  // Space around the current wheel: baseline only, also once per axle
+  // (base_arch_clear / base_r_arch_clear). Value = the rear input's label.
+  const CLEAR_FIELDS = {
+    arch_clear: 'clearance to wheel arch',
+    inner_clear: 'inner clearance to strut',
+    outer_clear: 'outer clearance to fender'
+  };
   const MAX_SETUPS = 4;
   const MAX_SETUPS_STAGGERED = 2;
   function advOn() { const cb = document.getElementById('opt_simple'); return !!cb && !cb.checked; }
@@ -613,15 +620,18 @@
   // .fr-pair. The twin is hidden by CSS until the staggered option is on.
   function addRearInputs(root, prefix) {
     const rp = rearPrefix(prefix);
-    AXLE_FIELDS.forEach(suf => {
+    const clears = prefix === 'base' ? Object.keys(CLEAR_FIELDS) : [];
+    [...AXLE_FIELDS, ...clears].forEach(suf => {
       const inp = root.querySelector(`#${prefix}_${suf}`);
       if (!inp || root.querySelector(`#${rp}_${suf}`)) return;
       const unit = suf === 'tire' ? (inp.closest('.tire-wrap') || inp) : inp;
       const clone = unit.cloneNode(true);
       const cInp = clone.matches('input') ? clone : clone.querySelector('input');
       cInp.id = `${rp}_${suf}`;
+      // Rear clearances start empty, so seedRearClearances can tell "never set"
+      if (CLEAR_FIELDS[suf]) cInp.removeAttribute('value');
       cInp.value = cInp.defaultValue;
-      cInp.setAttribute('aria-label', `${axleName('rear')} ${suf.replace('_', ' ')}`);
+      cInp.setAttribute('aria-label', `${axleName('rear')} ${CLEAR_FIELDS[suf] || suf.replace('_', ' ')}`);
       const sfx = clone.querySelector ? clone.querySelector('.tire-suffix') : null;
       if (sfx) { sfx.id = `${rp}_tire_suffix`; sfx.textContent = 'R—'; }
       clone.classList.add('rear-only');
@@ -630,17 +640,15 @@
       unit.replaceWith(pair);
       pair.append(unit, clone);
     });
-    // "Front | Rear" captions above each column of the grid
-    root.querySelectorAll('.grid.two').forEach((grid, gi) => {
-      if (gi > 0 && prefix === 'base') return; // baseline: only the wheel/tire grid
-      Array.from(grid.children).forEach(col => {
-        if (col.querySelector(':scope > .fr-head')) return;
-        const head = document.createElement('div');
-        head.className = 'fr-head';
-        head.innerHTML = `<span data-axle="front">${axleName('front')}</span><span data-axle="rear">${axleName('rear')}</span>`;
-        const h3 = col.querySelector(':scope > h3');
-        if (h3) h3.after(head); else col.prepend(head);
-      });
+    // "Front | Rear" captions above each column that holds front/rear pairs
+    root.querySelectorAll('.fr-pair').forEach(pair => {
+      const col = pair.closest('.field').parentElement;
+      if (col.querySelector(':scope > .fr-head')) return;
+      const head = document.createElement('div');
+      head.className = 'fr-head';
+      head.innerHTML = `<span data-axle="front">${axleName('front')}</span><span data-axle="rear">${axleName('rear')}</span>`;
+      const h3 = col.querySelector(':scope > h3');
+      if (h3) h3.after(head); else col.prepend(head);
     });
   }
   function relabelAxleHeads() {
@@ -658,6 +666,17 @@
       if (src && dst) dst.value = src.value;
     });
   }
+  // Same for the baseline clearances, checked on their own: the rear tire may
+  // already be filled (data saved before the rear clearances existed).
+  function seedRearClearances() {
+    const pairs = Object.keys(CLEAR_FIELDS).map(suf =>
+      [document.getElementById(`base_${suf}`), document.getElementById(`base_r_${suf}`)]);
+    if (pairs.some(([src, dst]) => !src || !dst || dst.value.trim())) return;
+    pairs.forEach(([src, dst]) => { dst.value = src.value; });
+  }
+  // Current clearance (mm) of the baseline axle being compared against; its
+  // id is the input prefix ('base' or 'base_r'). NaN when left empty.
+  const baseClearance = (base, suf) => parseFloat(document.getElementById(`${base.id}_${suf}`)?.value);
 
   // Compose a setup from fields
   function readSetupFromInputs(prefixRoot) {
@@ -715,8 +734,9 @@
       outerMoveMm = cmpW.frontspacingMm - baseW.frontspacingMm; // + means more poke
     }
 
-    // Speedo error: vehicle speed indicated relates to wheel revs. New circumference changes reading.
-    const speedoErrPct = (cmpT.circumferenceMm / baseT.circumferenceMm - 1) * 100;
+    // Speedo error: the speedometer counts wheel revs, so at the same true speed
+    // its reading scales with old / new circumference (bigger tire = reads slower, negative).
+    const speedoErrPct = (baseT.circumferenceMm / cmpT.circumferenceMm - 1) * 100;
 
     return {
       rideHeightDeltaMm,
@@ -735,8 +755,8 @@
     const minInner = parseFloat($("#th_inner").value || thresholds.inner);
     const minOuter = parseFloat($("#th_outer").value || thresholds.outer);
 
-    const baseInner = parseFloat($("#base_inner_clear").value);
-    const baseOuter = parseFloat($("#base_outer_clear").value);
+    const baseInner = baseClearance(base, 'inner_clear');
+    const baseOuter = baseClearance(base, 'outer_clear');
 
     if (!isNaN(baseInner) && cmpDelta.innerMoveMm != null) {
       const newInner = baseInner - cmpDelta.innerMoveMm; // positive innerMove reduces clearance
@@ -756,12 +776,17 @@
   const ARCH_WARN_MM = 20;
   const ARCH_BAD_MM = 10;
   function archClearance(base, setup) {
-    const baseArch = parseFloat($('#base_arch_clear').value);
+    const baseArch = baseClearance(base, 'arch_clear');
     const cmp = compareSetups(base, setup);
     if (isNaN(baseArch) || !cmp || cmp.rideHeightDeltaMm == null) return null;
     const value = baseArch - cmp.rideHeightDeltaMm;
     const level = value < ARCH_BAD_MM ? 'bad' : (value < ARCH_WARN_MM ? 'warn' : 'good');
     return { value, level };
+  }
+
+  // Final speedometer error: the car's own error and the tire change multiply
+  function finalSpeedoError(base, cmp) {
+    return ((1 + (base.baseSpeedoError || 0) / 100) * (1 + cmp.speedoErrPct / 100) - 1) * 100;
   }
 
   // Final speedometer error, graded on the signed value: reading faster than
@@ -823,6 +848,8 @@
       checks: clearanceChecks(c.base, c.s, { inner: 3, outer: 3 })
     }));
 
+    wrap.style.setProperty('--cols', cols.length); // sideways scrolling, see styles.css
+
     // Header on top (outside the section tables). Front/rear mode: the group
     // name (Baseline, Setup 1…) is centered over its Front and Rear columns.
     let headRows;
@@ -834,11 +861,11 @@
         else groups.push({ group: c.group, name: c.name, span: 1, cls: c.cls });
       });
       const top = groups.map(g => `<th colspan="${g.span}" class="report-grp${g.cls}">${g.name}</th>`).join('');
-      const sub = cols.map(c => `<th class="report-axle-th${c.cls}"><span class="report-axle">${axleName(c.axle)}</span><div class="report-col-sub">${tireLabel(c.s)}</div></th>`).join('');
+      const sub = cols.map(c => `<th class="report-axle-th${c.cls}"><span class="report-axle">${axleName(c.axle)}</span><div class="report-col-sub">${tireLabel(c.s)}</div><div class="report-col-sub">${wheelLabel(c.s)}</div></th>`).join('');
       headRows = `<tr><th></th>${top}</tr><tr><th></th>${sub}</tr>`;
     } else {
       headRows = '<tr><th></th>' + cols.map(c =>
-        `<th class="${c.cls.trim()}">${c.name}<div class="report-col-sub">${tireLabel(c.s)}</div></th>`).join('') + '</tr>';
+        `<th class="${c.cls.trim()}">${c.name}<div class="report-col-sub">${tireLabel(c.s)}</div><div class="report-col-sub">${wheelLabel(c.s)}</div></th>`).join('') + '</tr>';
     }
     const headHtml = `<div class="report-head-wrap"><table class="report-table"><thead>${headRows}</thead></table></div>`;
 
@@ -893,10 +920,10 @@
           return mark(displayDeltaSmart(f, unitMode, 'mm'), f <= 0);
         }],
       [t('rep_speedo_change', 'Speedometer Error Change'), t('rep_speedo_change_desc', 'Difference in speedometer reading due to tire circumference change'),
-        c => sign(-c.cmp.speedoErrPct, ' %')],
+        c => sign(c.cmp.speedoErrPct, ' %')],
       [t('rep_speedo_final', 'Final Speedometer Error'), t('rep_speedo_final_desc', 'Speedometer reading error. Negative = reads slower than actual'),
         c => {
-          const f = -c.cmp.speedoErrPct + (c.base.baseSpeedoError || 0);
+          const f = finalSpeedoError(c.base, c.cmp);
           return markLevel(sign(f, ' %'), speedoErrorLevel(f));
         }]
     ];
@@ -1031,7 +1058,7 @@
     // Fender visibility: toggle + image ready + arch clearance provided.
     // When fenders are shown, zoom out to 50% and spread the tires apart so
     // the two fender drawings fit side by side without overlapping.
-    const archClearMm = parseFloat($("#base_arch_clear")?.value);
+    const archClearMm = baseClearance(base, 'arch_clear');
     const fenderChecked = document.getElementById('sv_show_fender')?.checked ?? true;
     // Usable fender entry: the selected file, falling back to the default
     // one while the selection (image or its circle geometry) is still
@@ -1646,7 +1673,7 @@
     let xFenderLabel = null;
 
     // Strut reference derived from baseline inner edge and baseline inner clearance input
-    const baseInnerClearMm = parseFloat($("#base_inner_clear").value);
+    const baseInnerClearMm = baseClearance(base, 'inner_clear');
     if (showRefs && !isNaN(baseInnerClearMm)) {
       const xBaseInner = hubFaceX - base.wheelGeom.backspacingMm * scale; // baseline inner wheel edge
       const xStrut = xBaseInner - baseInnerClearMm * scale; // vehicle strut position (fixed)
@@ -1661,7 +1688,7 @@
     }
 
     // Fender reference derived from baseline outer edge and baseline outer clearance input
-    const baseOuterClearMm = parseFloat($("#base_outer_clear").value);
+    const baseOuterClearMm = baseClearance(base, 'outer_clear');
     if (showRefs && !isNaN(baseOuterClearMm)) {
       const xBaseOuter = hubFaceX + base.wheelGeom.frontspacingMm * scale; // baseline outer wheel edge
       const xFender = xBaseOuter + baseOuterClearMm * scale; // vehicle fender position (fixed)
@@ -1898,7 +1925,7 @@
     // Speedo baseline correction
     const cmp = compareSetups(base, selected);
     if (cmp) {
-      const corrected = (-cmp.speedoErrPct) + (base?.baseSpeedoError || 0);
+      const corrected = finalSpeedoError(base, cmp);
       const cls = speedoErrorLevel(corrected); // same grading as the report row
       // Append example conversion at an indicated 100 km/h:
       // indicated = actual * (1 + err/100)  =>  actual = indicated / (1 + err/100)
@@ -1961,6 +1988,13 @@
       return `${str.replace(/(?:R|-)$/i, '')}R${rim}`;
     }
     return str;
+  }
+
+  // Wheel under the tire size in the report header ("20x8.5 ET35"): setups
+  // with equal tires can still differ in clearance through their wheels.
+  function wheelLabel(s) {
+    return `${s.rimDiamIn}x${s.rimWidthIn} ET${s.etMm}`
+      + (s.spacerMm ? ` ${t('fit_spacer', 'Spacer')} ${s.spacerMm}` : '');
   }
 
   function renderTabs(entries) {
@@ -2123,6 +2157,7 @@
         cards.slice(MAX_SETUPS_STAGGERED).forEach(c => c.remove());
       }
       seedRear('base');
+      seedRearClearances();
       $$('#setups .setup-card').forEach(c => seedRear(c.dataset.id));
     }
     cb.checked = on;
@@ -2259,6 +2294,7 @@
       th_outer: $('#th_outer').value
     };
     base.rear = readAxleValues(rearPrefix('base'));
+    Object.keys(CLEAR_FIELDS).forEach(suf => { base.rear[suf] = $(`#base_r_${suf}`).value; });
     const setups = [];
     $$('#setups .setup-card').forEach(card => {
       const id = card.dataset.id;
@@ -2327,6 +2363,11 @@
       $('#th_inner').value = sess.base.th_inner || '';
       $('#th_outer').value = sess.base.th_outer || '';
       writeAxleValues(rearPrefix('base'), sess.base.rear || {});
+      // Data saved before the rear clearances existed applied the front ones
+      // to both axles: keep that. (Single-column data: seeded when switched on.)
+      Object.keys(CLEAR_FIELDS).forEach(suf => {
+        $(`#base_r_${suf}`).value = sess.base.rear?.[suf] ?? (opts.staggered ? $(`#base_${suf}`).value : '');
+      });
       // Refresh speedo hint to reflect loaded value
       updateSpeedoHint();
     }

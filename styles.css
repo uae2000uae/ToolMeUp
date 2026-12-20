@@ -118,6 +118,8 @@ body.fit-staggered .fr-head { display: flex !important; }
 body.fit-staggered .fr-pair > input, body.fit-staggered .fr-pair > .tire-wrap { width: 110px; max-width: 110px; }
 body.fit-staggered .fr-pair .tire-wrap input { width: 100%; }
 body.fit-staggered .field label { flex-wrap: wrap; }
+/* Long labels wrap their text, so the inputs stay beside them under Front | Rear */
+body.fit-staggered .field label:has(> .fr-pair) > span:first-child { flex: 1 1 100px; }
 .muted-note { color: var(--muted); }
 #addSetup:disabled { opacity: .5; cursor: not-allowed; }
 .hint-bold { color: var(--fg); font-size: 12px; }
@@ -161,26 +163,44 @@ button:disabled:hover { filter: none; }
 .cv-fender input { accent-color: #000; }
 [data-theme="dark"] .cv-fender { color: #e5e7eb; } /* black is invisible on dark bg */
 /* Structured fitment report (setups as columns) */
-.report-section { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; margin: 10px 0; overflow-x: auto; }
+.report-section { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; margin: 10px 0; }
 .report-title { margin: 0; color: var(--warn); font-weight: 600; font-size: 16px; }
-.report-table { width: 100%; border-collapse: collapse; margin-top: 6px; table-layout: fixed; }
+/* separate, not collapse: collapsed borders don't move with sticky cells */
+.report-table { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 6px; table-layout: fixed; }
 .report-table th { text-align: end; padding: 6px 8px; font-weight: 700; }
 .report-table th:first-child { text-align: start; }
 .report-table th:first-child, .report-table td:first-child { width: 36%; }
 .report-table td { padding: 8px; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: break-word; }
 /* Main setups header row above the section tables (padding matches section border+padding) */
-.report-head-wrap { padding: 0 15px; margin-top: 10px; }
+.report-head-wrap { padding: 0 17px; margin-top: 10px; }
 .report-head-wrap .report-table { margin-top: 0; }
 .report-head-wrap .report-table th:not(:first-child) { text-align: center; }
 .report-col-sub { color: var(--muted); font-size: 12px; font-weight: 500; }
 /* Front/rear mode: group name centered over its Front/Rear columns */
 .report-table th.report-grp { text-align: center; padding-bottom: 0; }
+.report-table th.report-axle-th { vertical-align: top; }
 .report-axle { font-weight: 700; color: var(--fg); }
 /* Setup columns: gray shade, an empty gap (panel color) between column groups */
 .report-table .is-setup { background: color-mix(in oklab, var(--panel) 88%, #808080 12%); }
 .report-table .grp-start { border-inline-start: 4px solid var(--panel); }
 #comparison.is-staggered .report-table th:first-child, #comparison.is-staggered .report-table td:first-child { width: 26%; }
-#comparison.is-staggered .report-table { min-width: 720px; }
+/* The whole report scrolls sideways as one piece (header and sections stay
+   aligned) while the row labels and section titles stay in place. --cols is
+   set by renderComparison(); 34px = section border + padding. */
+#comparison { container-type: inline-size; }
+#comparison > :is(.report-head-wrap, .report-section) {
+  --label: 190px; --col: 88px; box-sizing: border-box;
+  min-width: calc(var(--label) + var(--cols, 2) * var(--col) + 34px);
+}
+#comparison .report-title { position: sticky; inset-inline-start: 17px; box-sizing: border-box; width: calc(100cqw - 34px); }
+#comparison .report-table :is(th, td):first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--surface, var(--panel)); }
+@container (max-width: 753px) {
+  #comparison.table-wrap .report-table :is(th, td):first-child { width: var(--label); border-inline-end: 1px solid var(--border); }
+}
+@container (max-width: 560px) {
+  #comparison > :is(.report-head-wrap, .report-section) { --label: 110px; --col: 77px; }
+  #comparison .report-table :is(th, td) { padding-inline: 4px; }
+}
 .report-label { font-weight: 600; }
 .report-desc { color: var(--muted); font-size: 12px; font-weight: 400; max-width: 320px; }
 .report-value { font-weight: 400; text-align: end; }
